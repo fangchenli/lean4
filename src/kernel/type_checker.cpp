@@ -1150,6 +1150,23 @@ bool type_checker::lazy_delta_proj_reduction(expr & t_n, expr & s_n, name const 
 }
 
 
+/* Return true if `t` and `s` are shown definitionally equal by lazy delta reduction steps alone.
+   Return false when that does not settle it, without trying anything else. */
+bool type_checker::is_def_eq_by_lazy_delta(expr t, expr s) {
+    if (t == s || succeeded_before(t, s))
+        return true;
+    expr t_n = t;
+    expr s_n = s;
+    while (true) {
+        switch (lazy_delta_reduction_step(t_n, s_n)) {
+        case reduction_status::Continue: break;
+        case reduction_status::DefEqual: cache_success(t, s); return true;
+        case reduction_status::DefUnknown:
+        case reduction_status::DefDiff: return false;
+        }
+    }
+}
+
 static expr * g_string_mk = nullptr;
 
 lbool type_checker::try_string_lit_expansion_core(expr const & t, expr const & s) {
@@ -1269,14 +1286,13 @@ bool type_checker::is_def_eq_core(expr const & t, expr const & s) {
             return true;
     }
 
-    /* `s.i a =?= s'.i a`: compare `s.i =?= s'.i` before reducing the projections, as reducing
-       `s.i a` can cost far more (#16088). Only done when the arguments are already known to be equal:
-       comparing unequal arguments first can be expensive too (#15987). */
+    /* `s.i a =?= s'.i a` with `a` already known to be equal on both sides: if `s` and `s'` are equal by
+       lazy delta reduction alone, the projections need not be reduced. */
     if (is_app(t_n) && is_app(s_n)) {
         expr const & t_f = get_app_fn(t_n);
         expr const & s_f = get_app_fn(s_n);
         if (is_proj(t_f) && is_proj(s_f) && proj_sname(t_f) == proj_sname(s_f) &&
-            proj_idx(t_f) == proj_idx(s_f) && !failed_before(t_n, s_n)) {
+            proj_idx(t_f) == proj_idx(s_f)) {
             expr t_a = t_n;
             expr s_a = s_n;
             while (is_app(t_a) && is_app(s_a) &&
@@ -1284,11 +1300,8 @@ bool type_checker::is_def_eq_core(expr const & t, expr const & s) {
                 t_a = app_fn(t_a);
                 s_a = app_fn(s_a);
             }
-            if (is_proj(t_a) && is_proj(s_a)) {
-                if (is_def_eq(t_f, s_f))
-                    return true;
-                cache_failure(t_n, s_n);
-            }
+            if (is_proj(t_a) && is_proj(s_a) && is_def_eq_by_lazy_delta(proj_expr(t_f), proj_expr(s_f)))
+                return true;
         }
     }
 

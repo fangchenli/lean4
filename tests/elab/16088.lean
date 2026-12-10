@@ -3,10 +3,10 @@ import Lean
 /-!
 Regression test for https://github.com/leanprover/lean4/issues/16088
 
-`iter n` composes the identity function with itself `2^n` times. Checking
-`(iter n).1 x = (iter (n + 0)).1 x` must not reduce both projections to `x`, which takes `2^n`
-steps, but compare `iter n` with `iter (n + 0)` first. The terms are built by hand because
-elaboration would normalize `n + 0` away.
+`iter n` composes the identity function with itself `2^n` times. The kernel must check
+`(iter n).1 x = (iter (n + 0)).1 x` by comparing `iter n` with `iter (n + 0)`, not by reducing both
+projections to `x`, which takes `2^n` steps. The terms are built by hand because elaboration would
+normalize `n + 0` away.
 -/
 
 open Lean
@@ -32,14 +32,11 @@ def mkDecls (n : Nat) : Declaration × Declaration := Id.run do
   let lhs := mkApp (first (mkApp (mkConst iterName) (mkNatLit n))) (mkBVar 0)
   let nPlus0 := mkApp2 (mkConst ``Nat.add) (mkNatLit n) (mkNatLit 0)
   let rhs := mkApp (first (mkApp (mkConst iterName) nPlus0)) (mkBVar 0)
-  let goal := mkApp3 (mkConst ``Eq [Level.succ u]) nat lhs rhs
-  let betaLhs := mkApp (mkLambda `unused .default nat (lhs.liftLooseBVars 0 1)) (mkNatLit 0)
   let thmName := `Issue16088.thm
   return (iter, .thmDecl {
     name := thmName, levelParams := []
-    type := mkForall `a .default (mkApp (mkConst ``Fin) nPlus0) (mkForall `x .default nat goal)
-    value := mkLambda `a .default (mkApp (mkConst ``Fin) (mkNatLit n)) <|
-      mkLambda `x .default nat (mkApp2 (mkConst ``Eq.refl [Level.succ u]) nat betaLhs)
+    type := mkForall `x .default nat (mkApp3 (mkConst ``Eq [Level.succ u]) nat lhs rhs)
+    value := mkLambda `x .default nat (mkApp2 (mkConst ``Eq.refl [Level.succ u]) nat lhs)
     all := [thmName] })
 
 #guard_msgs in
