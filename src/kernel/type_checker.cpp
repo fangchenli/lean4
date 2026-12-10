@@ -1269,6 +1269,29 @@ bool type_checker::is_def_eq_core(expr const & t, expr const & s) {
             return true;
     }
 
+    /* `s.i a =?= s'.i a`: compare `s.i =?= s'.i` before reducing the projections, as reducing
+       `s.i a` can cost far more (#16088). Only done when the arguments are already known to be equal:
+       comparing unequal arguments first can be expensive too (#15987). */
+    if (is_app(t_n) && is_app(s_n)) {
+        expr const & t_f = get_app_fn(t_n);
+        expr const & s_f = get_app_fn(s_n);
+        if (is_proj(t_f) && is_proj(s_f) && proj_sname(t_f) == proj_sname(s_f) &&
+            proj_idx(t_f) == proj_idx(s_f) && !failed_before(t_n, s_n)) {
+            expr t_a = t_n;
+            expr s_a = s_n;
+            while (is_app(t_a) && is_app(s_a) &&
+                   (app_arg(t_a) == app_arg(s_a) || succeeded_before(app_arg(t_a), app_arg(s_a)))) {
+                t_a = app_fn(t_a);
+                s_a = app_fn(s_a);
+            }
+            if (is_proj(t_a) && is_proj(s_a)) {
+                if (is_def_eq(t_f, s_f))
+                    return true;
+                cache_failure(t_n, s_n);
+            }
+        }
+    }
+
     // Invoke `whnf_core` again, but now using `whnf` to reduce projections.
     expr t_n_n = whnf_core(t_n);
     expr s_n_n = whnf_core(s_n);
